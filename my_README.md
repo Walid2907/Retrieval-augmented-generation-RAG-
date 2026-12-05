@@ -1,0 +1,1 @@
+Your system must expose a Command-Line Interface (CLI) built with Python ***Fire***, and progress bars (***tqdm***) for long-running operations.
