@@ -187,7 +187,7 @@ class cmake_build_ext(build_ext):
         fc_base_dir = os.environ.get("FETCHCONTENT_BASE_DIR", fc_base_dir)
         cmake_args += ['-DFETCHCONTENT_BASE_DIR={}'.format(fc_base_dir)]
 
-        #
+        # walid
         # Setup parallelism and build tool
         #
         num_jobs, nvcc_threads = self.compute_num_jobs()

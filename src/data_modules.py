@@ -1,5 +1,6 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from uuid import uuid4
+import uuid
 from typing import List
 
 
@@ -41,4 +42,5 @@ class StudentSearchResultsAndAnswer(BaseModel):
 ################################################### Mine
 
 class ChunkData(MinimalSource):
+    model_config = ConfigDict(frozen=True)
     content: str

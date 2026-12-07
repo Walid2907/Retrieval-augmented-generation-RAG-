@@ -1,11 +1,8 @@
 from pathlib import Path
 from typing import List
-from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from data_modules import ChunkData
-import re
 import constants
-import ast
 
 
 class ChunkerFather():
@@ -49,12 +46,11 @@ class ChunkerFather():
                 continue
             if not file_content:
                 continue
-            if path_obj.name.lower().endswith(".py"):
-                self.python_chunker(file_content, str(path_obj))
-                break
+            if path_obj.name.lower().endswith((".py", ".md", ".markdown")):
+                self.files_chunker(file_content, str(path_obj))
+        return self.chunks
     
-    def python_chunker(self, content: str, path: str) -> None:
-        content_charachters = [c for c in content]
+    def files_chunker(self, content: str, path: str) -> None:
         content_size = len(content)
         step_size = self.max_chunk_size - self.overlap
         if step_size <= 0:
@@ -62,13 +58,11 @@ class ChunkerFather():
         
         for i in range(0, (content_size - self.overlap), step_size):
             start = i
-            end = i+self.max_chunk_size
-            chunk_content = "".join(content_charachters[i:i+self.max_chunk_size])
+            chunk_content = "".join(content[i:i+self.max_chunk_size])
+            end = start+len(chunk_content)
             self.chunks.append(ChunkData(file_path=path, first_character_index=start, last_character_index=end, content=chunk_content))
             
                 
         
             
 
-chunker = ChunkerFather(2000)
-chunker.chunker()
