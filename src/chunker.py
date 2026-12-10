@@ -3,6 +3,8 @@ from typing import List
 from collections.abc import Iterator
 from data_modules import ChunkData
 import constants
+import pickle
+import tqdm
 
 
 class ChunkerFather():
@@ -34,7 +36,7 @@ class ChunkerFather():
         return valid_files
 
     def chunker(self) -> List[ChunkData]:
-        for data_file in self.valid_files_path:
+        for data_file in tqdm.tqdm(self.valid_files_path, desc="Chunking"):
             if not data_file.is_file() or not data_file.exists():
                 continue
             path_obj = data_file.relative_to(constants.SOURCE_PATH)
@@ -61,6 +63,11 @@ class ChunkerFather():
             chunk_content = "".join(content[i:i+self.max_chunk_size])
             end = start+len(chunk_content)
             self.chunks.append(ChunkData(file_path=path, first_character_index=start, last_character_index=end, content=chunk_content))
+    
+    def save(self) -> None:
+        constants.CACHE_PATH.mkdir(parents=True, exist_ok=True)
+        with open(constants.CHUNKS_CACHE_PATH, "wb") as file:
+            pickle.dump(self.chunks, file)
             
                 
         

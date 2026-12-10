@@ -3,7 +3,7 @@ from typing import List, Dict
 from collections import defaultdict, Counter
 from pathlib import Path
 from helpers import tokenize_string
-
+import tqdm
 import constants
 import pickle
 import math
@@ -18,9 +18,8 @@ class InvertedIndex():
         self.term_frequencies: Dict[ChunkData, Counter] = defaultdict(Counter) # map each chunk with all the appearing tokens in it
         self.doc_lengths: Dict[ChunkData, int] = defaultdict(dict)
         self.stop_words = stop_words
+        self.avg_doc_lenght = self.__get_avg_doc_length()
 
-
-    
     def __get_avg_doc_length(self) -> float:
         if not self.doc_lengths:
             return 0.0
@@ -31,12 +30,13 @@ class InvertedIndex():
         return average
 
     def build(self) -> None:
-        for chunk in self.chunks:
+        for chunk in tqdm.tqdm(self.chunks, desc="indexing"):
             tokenized_content = tokenize_string(chunk.content, self.stop_words)
             self.term_frequencies[chunk].update(tokenized_content)
             self.doc_lengths[chunk] = len(tokenized_content)
             for token in tokenized_content:
                 self.index[token].add(chunk)
+        self.avg_doc_lenght = self.__get_avg_doc_length()
 
     def get_chunks(self, term) -> List[ChunkData]:
         return self.index[term]
@@ -50,8 +50,7 @@ class InvertedIndex():
     ##### !!!!!!!!!!!!!!!!!!!!!!!!!!! put constants for the k1 and b
     def get_bm25_tf(self, term: str, chunk: ChunkData, k1: float=1.5, b: float=0.75) -> float:
         doc_length = self.doc_lengths[chunk]
-        avg_doc_lenght = self.__get_avg_doc_length()
-        length_norm = 1 - b + b *(doc_length / avg_doc_lenght)
+        length_norm = 1 - b + b *(doc_length / self.avg_doc_lenght)
         tf = self.term_frequencies[chunk][term]
         tf_component = (tf * (k1 + 1)) / (tf + k1 * length_norm)
         return tf_component
@@ -97,6 +96,9 @@ class InvertedIndex():
         # load docs length
         with open(constants.DOC_LENGTHS_PATH, "rb") as file:
             self.doc_lengths = pickle.load(file)
+        with open(constants.CHUNKS_CACHE_PATH, "rb") as file:
+            self.chunks = pickle.load(file)
+        self.avg_doc_lenght = self.__get_avg_doc_length()
             
     
     def __tokenize_string(self, content: str) -> List[str]:
