@@ -1,11 +1,15 @@
 import fire
 import nltk
+import json
+from pathlib import Path
+import tqdm
 from typing import Tuple
 from chunker import ChunkerFather
 from indexer import InvertedIndex
 from nltk.corpus import stopwords
 from helpers import tokenize_string
-from data_modules import ChunkData
+from data_modules import ChunkData, MinimalSearchResults, MinimalSource, StudentSearchResults
+from llm_model import LLMModel
 
 
 class RagCli():
@@ -14,35 +18,93 @@ class RagCli():
         self.chunker = None
         self.chunks: List[ChunkData] = []
         self.indexer_obj = None
+        self._model = None
         nltk.download('stopwords')
+    
+    def model(self) -> LLMModel:
+        if self._model is None:
+            self._model = LLMModel("Qwen/Qwen3-0.6B")
+        return self._model
     
     def index(self, max_chunk_size: int) -> None:
         print("start indexing")
         self.chunker = ChunkerFather(max_chunk_size)
         self.chunks = self.chunker.chunker()
+        self.chunker.save()
         self.indexer_obj = InvertedIndex(self.chunks, self.stop_words)
         self.indexer_obj.build()
         self.indexer_obj.save()
         print("done indexing")
     
-    def search(self, query: str, k: int=5) -> None:
+    def search(self, query: str, k: int=5) -> List:
         print("searching relevent chunks to the query")
         self.indexer_obj = InvertedIndex(self.chunks, self.stop_words)
         self.indexer_obj.load()
         tokens = tokenize_string(query, self.stop_words)
-        results: Tuple[ChunkData, float] = self.indexer_obj.bm25_search(tokens, k)
-        i = 0
-        for chunk, score in results:
-            print(f"i. {score} - {chunk.file_path}: {chunk.content}")
+        results: List[Tuple[ChunkData, float]] = self.indexer_obj.bm25_search(tokens, k)
+        return results
+
     
     def search_dataset(self, dataset_path: str, k: int, save_directory: str) -> None:
-        pass
+        
+        try:
+            with open(dataset_path, 'r') as file:
+                questions = json.load(file)['rag_questions']
+        except FileNotFoundError:
+            print(f"This path `{dataset_path}` is incorrect!!")
+            exit(1)
+        self.indexer_obj = InvertedIndex(self.chunks, self.stop_words)
+        self.indexer_obj.load()
+        dataset_name = Path(dataset_path).stem
+        all_results: List[MinimalSearchResults] = []
+        for question in tqdm.tqdm(questions):
+            query = question['question']
+            tokens = tokenize_string(query, self.stop_words)
+            results = self.indexer_obj.bm25_search(tokens, k)
+            all_results.append(
+                MinimalSearchResults(
+                    question_id=question["question_id"],
+                    question=query,
+                    retrieved_sources=[
+                        MinimalSource(
+                            file_path=res[0].file_path,
+                            first_character_index=res[0].first_character_index,
+                            last_character_index=res[0].last_character_index
+                            ) for res in results]))
+        output = StudentSearchResults(search_results=all_results, k=k)
+        save_dir_path = Path(save_directory)
+        save_dir_path.mkdir(parents=True, exist_ok=True)
+        save_dir_path = save_dir_path / f"{dataset_name}.json"
+        with open(save_dir_path, 'w') as file:
+            file.write(output.model_dump_json(indent=2))
+        
     
     def answer(self, query: str, k: int) -> None:
-        pass
+        self.indexer_obj = InvertedIndex(self.chunks, self.stop_words)
+        self.indexer_obj.load()
+        tokens = tokenize_string(query, self.stop_words)
+        results: List[Tuple[ChunkData, float]] = self.indexer_obj.bm25_search(tokens, k)
+        output = self.model.generate(query, results, 256)
+        return output
     
     def answer_dataset(self, student_search_results_path: str, save_directory: str) -> None:
-        pass
+        dataset_name = Path(student_search_results_path).stem
+        output_dir = Path(save_directory)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        with open(student_search_results_path, 'r') as file:
+            student_search_results = StudentSearchResults.model_validate_json(file.read())
+
+        save_dir_path = output_dir / dataset_name
+        results = student_search_results.search_results
+        k = student_search_results.k
+        final_answers = []
+        for r in tqdm.tqdm(results):
+            question_id = r.question_id
+            question = r.question
+            retrieved_sources = r.retrieved_sources
+            answer = self.model.generate(query, results, 256)
+            
+
     
     def evaluate(self, student_search_results_path: str, dataset_path: str) -> None:
         pass
