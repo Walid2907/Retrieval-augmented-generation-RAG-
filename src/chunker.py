@@ -12,9 +12,7 @@ class ChunkerFather():
         self.__validate_data_directory()
         self.chunks: List[ChunkData] = []
         self.max_chunk_size = max_chunk_size
-        # define the overlap and calculate 20%
-        self.overlap = 0
-        
+        self.overlap = int(self.max_chunk_size * 0.20)
         self.valid_files_path: List[Path] = self.__get_valid_files_path()
         if not self.valid_files_path:
             raise ValueError(f"no supported supported files found in {constants.VLLM_DATA}")

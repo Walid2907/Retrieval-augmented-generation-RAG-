@@ -1,7 +1,6 @@
 from data_modules import ChunkData
-from typing import List, Dict
+from typing import List, Dict, Set, Tuple
 from collections import defaultdict, Counter
-from pathlib import Path
 from helpers import tokenize_string
 import tqdm
 import constants
@@ -11,14 +10,15 @@ import math
 
 # my files ID gonna be it path
 class InvertedIndex():
-    def __init__(self, chunks: List[ChunkData], stop_words) -> None:
+    def __init__(self, chunks: List[ChunkData], stop_words: Set) -> None:
         self.chunks: List[ChunkData] = chunks
-        # self.docmap: Dict[Path, str] = {} # a dictionnari that will map each file path with it content (to be checked)
-        self.index: Dict[str, ChunkData] = defaultdict(set) # a dictionnarie that will map each token with the index of the chunk  that contains it (index of that chunk in the chunks list)
+        self.index: Dict[str, Set[ChunkData]] = defaultdict(set) # a dictionnarie that will map each token with the index of the chunk  that contains it (index of that chunk in the chunks list)
         self.term_frequencies: Dict[ChunkData, Counter] = defaultdict(Counter) # map each chunk with all the appearing tokens in it
-        self.doc_lengths: Dict[ChunkData, int] = defaultdict(dict)
-        self.stop_words = stop_words
-        self.avg_doc_lenght = self.__get_avg_doc_length()
+        self.doc_lengths: Dict[ChunkData, int] = defaultdict(int)
+        self.stop_words: Set[str] = stop_words
+        self.avg_doc_lenght: float = 0.0 # start value
+        self.bm25_idf_scores: Dict[str, float] = defaultdict(float)
+        self.bm25_tf_scores: Dict[str, Dict[ChunkData, float]] = defaultdict(dict)
 
     def __get_avg_doc_length(self) -> float:
         if not self.doc_lengths:
@@ -29,6 +29,13 @@ class InvertedIndex():
         average /= len(self.doc_lengths)
         return average
 
+    def build_bm25_score_dict(self) -> None:
+        # for now we only building idf
+        for token in self.index:
+            for chunk in self.index[token]:
+                self.bm25_tf_scores[token][chunk] = self.get_bm25_tf(token, chunk)
+            self.bm25_idf_scores[token] = self.get_bm25_idf(token)
+    
     def build(self) -> None:
         for chunk in tqdm.tqdm(self.chunks, desc="indexing"):
             tokenized_content = tokenize_string(chunk.content, self.stop_words)
@@ -37,9 +44,11 @@ class InvertedIndex():
             for token in tokenized_content:
                 self.index[token].add(chunk)
         self.avg_doc_lenght = self.__get_avg_doc_length()
+        self.build_bm25_score_dict()
 
-    def get_chunks(self, term) -> List[ChunkData]:
+    def get_chunks(self, term) -> Set[ChunkData]:
         return self.index[term]
+    ## calcule part
     
     def get_bm25_idf(self, term: str) -> float:
         n = len(self.chunks) # number of chunks that we're working with
@@ -47,6 +56,7 @@ class InvertedIndex():
         # n - df is how many docs doesn't contain the term
         bm25_idf = math.log((n - df + 0.5) / (df + 0.5) + 1)
         return bm25_idf
+
     ##### !!!!!!!!!!!!!!!!!!!!!!!!!!! put constants for the k1 and b
     def get_bm25_tf(self, term: str, chunk: ChunkData, k1: float=1.5, b: float=0.75) -> float:
         doc_length = self.doc_lengths[chunk]
@@ -54,21 +64,15 @@ class InvertedIndex():
         tf = self.term_frequencies[chunk][term]
         tf_component = (tf * (k1 + 1)) / (tf + k1 * length_norm)
         return tf_component
-    
-    def get_bm25_score(self, chunk: ChunkData, term: str) -> float:
-        tf = self.get_bm25_tf(term, chunk)
-        idf = self.get_bm25_idf(term)
-        return tf * idf
-    
-    def bm25_search(self, tokens: List[str], limit: int) -> List:
+
+    def bm25_search(self, tokens: List[str], limit: int) -> List[Tuple[ChunkData, float]]:
         score_dict = defaultdict(float) # this dict will hold a mapping of each chunk with it bm25 value
-        docs = set() # all the docs that contain any of the query tokens
         for token in tokens:
-            docs.update(self.index[token])
-        # docs are the chunks and d is chunk
-        for d in docs:
-            for token in tokens:
-                score_dict[d] += round(self.get_bm25_score(d, token), 2)
+            idf = self.bm25_idf_scores.get(token)
+            if idf == None:
+                continue
+            for chunk, tf in self.bm25_tf_scores[token].items():
+                score_dict[chunk] += tf * idf
         sorted_score_dict = sorted(score_dict.items(), key=lambda item: item[1], reverse=True)
         results = sorted_score_dict[:limit]
         return results
@@ -85,6 +89,12 @@ class InvertedIndex():
         # save the docs lengths
         with open(constants.DOC_LENGTHS_PATH, "wb") as file:
             pickle.dump(self.doc_lengths, file)
+        # save the idf scores
+        with open(constants.IDF_CACHE_PATH, "wb") as file:
+            pickle.dump(self.bm25_idf_scores, file)
+        # save the tf scores
+        with open(constants.TF_CACHE_PATH, "wb") as file:
+            pickle.dump(self.bm25_tf_scores, file)
     
     def load(self) -> None:
         # load index
@@ -98,18 +108,9 @@ class InvertedIndex():
             self.doc_lengths = pickle.load(file)
         with open(constants.CHUNKS_CACHE_PATH, "rb") as file:
             self.chunks = pickle.load(file)
+        with open(constants.IDF_CACHE_PATH, "rb") as file:
+            self.bm25_idf_scores = pickle.load(file)
+        with open(constants.TF_CACHE_PATH, "rb") as file:
+            self.bm25_tf_scores = pickle.load(file)
         self.avg_doc_lenght = self.__get_avg_doc_length()
-            
-    
-    def __tokenize_string(self, content: str) -> List[str]:
-        final_tokens = []
-        # remove puctiation and move all to lower case and split
-        cleaned_str = content.lower().translate(str.maketrans("", "", string.punctuation)).split()
-        # remove stop words
-        for token in cleaned_str:
-            if token in self.stop_words:
-                continue
-            else:
-                final_tokens.append(self.stemmer.stem(token))
-        return final_tokens
 

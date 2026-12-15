@@ -36,13 +36,12 @@ class RagCli():
         self.indexer_obj.save()
         print("done indexing")
     
-    def search(self, query: str, k: int=5) -> List:
+    def search(self, query: str, k: int=5) -> None:
         print("searching relevent chunks to the query")
         self.indexer_obj = InvertedIndex(self.chunks, self.stop_words)
         self.indexer_obj.load()
         tokens = tokenize_string(query, self.stop_words)
         results: List[Tuple[ChunkData, float]] = self.indexer_obj.bm25_search(tokens, k)
-        return results
 
     
     def search_dataset(self, dataset_path: str, k: int, save_directory: str) -> None:
@@ -103,9 +102,7 @@ class RagCli():
             question = r.question
             retrieved_sources = r.retrieved_sources
             answer = self.model.generate(query, results, 256)
-            
 
-    
     def evaluate(self, student_search_results_path: str, dataset_path: str) -> None:
         pass
 
