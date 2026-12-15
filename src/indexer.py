@@ -12,13 +12,13 @@ import math
 class InvertedIndex():
     def __init__(self, chunks: List[ChunkData], stop_words: Set) -> None:
         self.chunks: List[ChunkData] = chunks
-        self.index: Dict[str, Set[ChunkData]] = defaultdict(set) # a dictionnarie that will map each token with the index of the chunk  that contains it (index of that chunk in the chunks list)
-        self.term_frequencies: Dict[ChunkData, Counter] = defaultdict(Counter) # map each chunk with all the appearing tokens in it
-        self.doc_lengths: Dict[ChunkData, int] = defaultdict(int)
+        self.index: Dict[str, Set[int]] = defaultdict(set) # a dictionnarie that will map each token with the index of the chunk  that contains it (index of that chunk in the chunks list)
+        self.term_frequencies: Dict[int, Counter] = defaultdict(Counter) # map each chunk with all the appearing tokens in it
+        self.doc_lengths: Dict[int, int] = defaultdict(int)
         self.stop_words: Set[str] = stop_words
         self.avg_doc_lenght: float = 0.0 # start value
         self.bm25_idf_scores: Dict[str, float] = defaultdict(float)
-        self.bm25_tf_scores: Dict[str, Dict[ChunkData, float]] = defaultdict(dict)
+        self.bm25_tf_scores: Dict[str, Dict[int, float]] = defaultdict(dict)
 
     def __get_avg_doc_length(self) -> float:
         if not self.doc_lengths:
@@ -37,16 +37,18 @@ class InvertedIndex():
             self.bm25_idf_scores[token] = self.get_bm25_idf(token)
     
     def build(self) -> None:
+        i = 0
         for chunk in tqdm.tqdm(self.chunks, desc="indexing"):
             tokenized_content = tokenize_string(chunk.content, self.stop_words)
-            self.term_frequencies[chunk].update(tokenized_content)
-            self.doc_lengths[chunk] = len(tokenized_content)
+            self.term_frequencies[i].update(tokenized_content)
+            self.doc_lengths[i] = len(tokenized_content)
             for token in tokenized_content:
-                self.index[token].add(chunk)
+                self.index[token].add(i)
+            i += 1
         self.avg_doc_lenght = self.__get_avg_doc_length()
         self.build_bm25_score_dict()
 
-    def get_chunks(self, term) -> Set[ChunkData]:
+    def get_chunks(self, term) -> Set[int]:
         return self.index[term]
     ## calcule part
     
@@ -58,10 +60,10 @@ class InvertedIndex():
         return bm25_idf
 
     ##### !!!!!!!!!!!!!!!!!!!!!!!!!!! put constants for the k1 and b
-    def get_bm25_tf(self, term: str, chunk: ChunkData, k1: float=1.5, b: float=0.75) -> float:
-        doc_length = self.doc_lengths[chunk]
+    def get_bm25_tf(self, term: str, chunk_index: int, k1: float=1.5, b: float=0.75) -> float:
+        doc_length = self.doc_lengths[chunk_index]
         length_norm = 1 - b + b *(doc_length / self.avg_doc_lenght)
-        tf = self.term_frequencies[chunk][term]
+        tf = self.term_frequencies[chunk_index][term]
         tf_component = (tf * (k1 + 1)) / (tf + k1 * length_norm)
         return tf_component
 
@@ -71,8 +73,8 @@ class InvertedIndex():
             idf = self.bm25_idf_scores.get(token)
             if idf == None:
                 continue
-            for chunk, tf in self.bm25_tf_scores[token].items():
-                score_dict[chunk] += tf * idf
+            for chunk_index, tf in self.bm25_tf_scores[token].items():
+                score_dict[chunk_index] += tf * idf
         sorted_score_dict = sorted(score_dict.items(), key=lambda item: item[1], reverse=True)
         results = sorted_score_dict[:limit]
         return results
