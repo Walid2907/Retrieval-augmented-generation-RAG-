@@ -81,7 +81,7 @@ class InvertedIndex():
 
     def save(self) -> None:
         # create the cache folder is missing first
-        constants.CACHE_PATH.mkdir(parents=True, exist_ok=True)
+        constants.PROCESSED_DATA_PATH.mkdir(parents=True, exist_ok=True)
         # save the index first
         with open(constants.INDEX_CACHE_PATH, "wb") as file:
             pickle.dump(self.index, file)

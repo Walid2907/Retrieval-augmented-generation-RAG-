@@ -63,7 +63,7 @@ class ChunkerFather():
             self.chunks.append(ChunkData(file_path=path, first_character_index=start, last_character_index=end, content=chunk_content))
     
     def save(self) -> None:
-        constants.CACHE_PATH.mkdir(parents=True, exist_ok=True)
+        constants.PROCESSED_DATA_PATH.mkdir(parents=True, exist_ok=True)
         with open(constants.CHUNKS_CACHE_PATH, "wb") as file:
             pickle.dump(self.chunks, file)
             

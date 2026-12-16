@@ -3,7 +3,7 @@ import nltk
 import json
 from pathlib import Path
 import tqdm
-from typing import Tuple
+from typing import Tuple, List
 from chunker import ChunkerFather
 from indexer import InvertedIndex
 from nltk.corpus import stopwords
@@ -27,6 +27,9 @@ class RagCli():
         return self._model
     
     def index(self, max_chunk_size: int) -> None:
+        if not isinstance(max_chunk_size, int) or max_chunk_size > 2000 or max_chunk_size < 4:
+            print("max_chunk_size should be an int between 4 and 2000")
+            return
         print("start indexing")
         self.chunker = ChunkerFather(max_chunk_size)
         self.chunks = self.chunker.chunker()
@@ -34,18 +37,26 @@ class RagCli():
         self.indexer_obj = InvertedIndex(self.chunks, self.stop_words)
         self.indexer_obj.build()
         self.indexer_obj.save()
-        print("done indexing")
+        print("Ingestion complete! Indices saved under data/processed/")
     
-    def search(self, query: str, k: int=5) -> None:
+    def search(self, query: str, k: int=5) -> List[str]:
+        if not query:
+            print("you must search for something")
+            return
         print("searching relevent chunks to the query")
         self.indexer_obj = InvertedIndex(self.chunks, self.stop_words)
         self.indexer_obj.load()
         tokens = tokenize_string(query, self.stop_words)
         results: List[Tuple[ChunkData, float]] = self.indexer_obj.bm25_search(tokens, k)
-
+        output = []
+        for chunk_index, score in results:
+            file_p = self.indexer_obj.chunks[chunk_index].file_path
+            start = self.indexer_obj.chunks[chunk_index].first_character_index
+            end = self.indexer_obj.chunks[chunk_index].last_character_index
+            output.append(f"{file_p} [{start}:{end}]")
+        return output
     
     def search_dataset(self, dataset_path: str, k: int, save_directory: str) -> None:
-        
         try:
             with open(dataset_path, 'r') as file:
                 questions = json.load(file)['rag_questions']
