@@ -3,7 +3,7 @@ import nltk
 import json
 from pathlib import Path
 import tqdm
-from typing import Tuple, List
+from typing import Tuple, List, Optional
 from .chunker import ChunkerFather
 from .indexer import InvertedIndex
 from nltk.corpus import stopwords
@@ -127,7 +127,7 @@ class RagCli():
         print(f"Saved student_search_results to {save_dir_path}")
 
 
-    def answer(self, query: str, k: int) -> None:
+    def answer(self, query: str, k: int) -> str | List:
         if query is None or not str(query).strip():
             print("you must search for something")
             return []
@@ -140,7 +140,7 @@ class RagCli():
         except FileNotFoundError:
             print("index not found, run the `index` command first")
             return []
-        tokens = tokenize_string(query, self.stop_words)
+        tokens = tokenize_string(str(query), self.stop_words)
         if not tokens:
             print("the query has no searchable words")
             return []
@@ -149,8 +149,6 @@ class RagCli():
             print("no results found for this query")
             return []
         resluts_contents = [self.indexer_obj.chunks[i].content for i, s in results]
-        print(type(resluts_contents))
-        print(type(resluts_contents[0]))
         output = self.model.generate(query, resluts_contents, 256)
         return output
     
