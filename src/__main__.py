@@ -148,7 +148,10 @@ class RagCli():
         if not results:
             print("no results found for this query")
             return []
-        output = self.model.generate(query, results, 256)
+        resluts_contents = [self.indexer_obj.chunks[i].content for i, s in results]
+        print(type(resluts_contents))
+        print(type(resluts_contents[0]))
+        output = self.model.generate(query, resluts_contents, 256)
         return output
     
     def answer_dataset(self, student_search_results_path: str, save_directory: str) -> None:

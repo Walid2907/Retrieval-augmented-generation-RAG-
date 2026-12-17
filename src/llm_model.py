@@ -6,8 +6,8 @@ class LLMModel:
         self.model = AutoModelForCausalLM.from_pretrained(model_name)
         self.tokenizer = AutoTokenizer.from_pretrained(model_name)
 
-    def _build_prompt(self, query: str, chunks: list[dict]) -> str:
-        context = "\n---\n".join([chunk['content'] for chunk in chunks])
+    def _build_prompt(self, query: str, chunks: List[str]) -> str:
+        context = "\n---\n".join([chunk for chunk in chunks])
         return (f"""
             CONTEXT:
             {context}
@@ -17,7 +17,7 @@ class LLMModel:
         """)
 
     def generate(self, query: str,
-                 chunks: list[dict], max_tokens: int = 256) -> str:
+                 chunks: List[str], max_tokens: int = 256) -> str:
         prompt = self._build_prompt(query, chunks)
         messages = [
             {
