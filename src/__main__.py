@@ -153,6 +153,11 @@ class RagCli():
         output = self.model.generate(query, resluts_contents, 256)
         return output
     
+    def __get_chunk_content(self, file_path: str, start: int, end: int) -> str:
+        with open(file_path, "r") as file:
+            file_content = file.read()
+        return file_content[start:end]
+    
     def answer_dataset(self, student_search_results_path: str, save_directory: str) -> None:
         dataset_name_path = Path(student_search_results_path)
         if dataset_name_path.is_file():
@@ -180,7 +185,8 @@ class RagCli():
             question_id = r.question_id
             question = r.question
             retrieved_sources = r.retrieved_sources
-            answer = self.model.generate(query, results, 256)
+            resluts_contents = [self.__get_chunk_content(c.file_path, c.first_character_index, c.last_character_index) for c in retrieved_sources]
+            answer = self.model.generate(question, resluts_contents, 256)
             final_answers.append(
                 MinimalAnswer(
                     question_id=question_id,
