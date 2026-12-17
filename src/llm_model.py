@@ -22,10 +22,10 @@ class LLMModel:
         prompt = self._build_prompt(query, chunks)
         messages = [
             {
-                "role": "system",
-                "content": "You are an expert programming assistant.\n"
-                "Answer the user's question directly using ONLY the provided in a few lines and do not describe the code\n"
-                "context. Do not use outside knowledge."
+            "role": "system",
+            "content": "You are an expert programming assistant.\n"
+            "Answer the user's question directly using ONLY the provided data answer in a few lines and do not describe the giving code, or data just answer the user query\n"
+            "context. Do not use outside knowledge,"
             },
             {
                 "role": "user",

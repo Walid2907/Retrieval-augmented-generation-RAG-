@@ -8,8 +8,9 @@ from .chunker import ChunkerFather
 from .indexer import InvertedIndex
 from nltk.corpus import stopwords
 from .helpers import tokenize_string
-from .data_modules import ChunkData, MinimalSearchResults, MinimalSource, StudentSearchResults
+from .data_modules import ChunkData, MinimalSearchResults, MinimalSource, StudentSearchResults, StudentSearchResultsAndAnswer
 from .llm_model import LLMModel
+from pydantic import ValidationError
 
 
 class RagCli():
@@ -153,14 +154,26 @@ class RagCli():
         return output
     
     def answer_dataset(self, student_search_results_path: str, save_directory: str) -> None:
-        dataset_name = Path(student_search_results_path).stem
+        dataset_name_path = Path(student_search_results_path)
+        if dataset_name_path.is_file():
+            dataset_name = dataset_name_path.stem
+        else:
+            print("student_search_results_path must be a file")
+            return
         output_dir = Path(save_directory)
         output_dir.mkdir(parents=True, exist_ok=True)
-        with open(student_search_results_path, 'r') as file:
-            student_search_results = StudentSearchResults.model_validate_json(file.read())
+        try:
+            with open(student_search_results_path, 'r') as file:
+                student_search_results = StudentSearchResults.model_validate_json(file.read())
+        except ValidationError:
+            print("student_search_results_path file is not a valide StudentSearchResults json model")
+            return
 
-        save_dir_path = output_dir / dataset_name
+        save_dir_path = output_dir / f"{dataset_name}.json"
         results = student_search_results.search_results
+        if not results:
+            print("run search_dataset command first")
+            return
         k = student_search_results.k
         final_answers = []
         for r in tqdm.tqdm(results):
@@ -168,6 +181,18 @@ class RagCli():
             question = r.question
             retrieved_sources = r.retrieved_sources
             answer = self.model.generate(query, results, 256)
+            final_answers.append(
+                MinimalAnswer(
+                    question_id=question_id,
+                    question=question,
+                    retrieved_sources=retrieved_sources,
+                    answer=answer))
+        output = StudentSearchResultsAndAnswer(
+            search_results=final_answers,
+            k=k)
+        with open(save_dir_path, "w") as file:
+            file.write(output.model_dump_json(indent=2))
+        print("done")   
 
     def evaluate(self, student_search_results_path: str, dataset_path: str) -> None:
         pass
