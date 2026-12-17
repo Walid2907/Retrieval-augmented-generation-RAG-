@@ -4,23 +4,27 @@ import json
 from pathlib import Path
 import tqdm
 from typing import Tuple, List
-from chunker import ChunkerFather
-from indexer import InvertedIndex
+from .chunker import ChunkerFather
+from .indexer import InvertedIndex
 from nltk.corpus import stopwords
-from helpers import tokenize_string
-from data_modules import ChunkData, MinimalSearchResults, MinimalSource, StudentSearchResults
-from llm_model import LLMModel
+from .helpers import tokenize_string
+from .data_modules import ChunkData, MinimalSearchResults, MinimalSource, StudentSearchResults
+from .llm_model import LLMModel
 
 
 class RagCli():
     def __init__(self):
-        self.stop_words = set(stopwords.words('english'))
+        try:
+            self.stop_words = set(stopwords.words('english'))
+        except LookupError:
+            nltk.download('stopwords', quiet=True)
+            self.stop_words = set(stopwords.words('english'))
         self.chunker = None
         self.chunks: List[ChunkData] = []
         self.indexer_obj = None
         self._model = None
-        nltk.download('stopwords')
-    
+
+    @property
     def model(self) -> LLMModel:
         if self._model is None:
             self._model = LLMModel("Qwen/Qwen3-0.6B")
@@ -40,14 +44,26 @@ class RagCli():
         print("Ingestion complete! Indices saved under data/processed/")
     
     def search(self, query: str, k: int=5) -> List[str]:
-        if not query:
+        if query is None or not str(query).strip():
             print("you must search for something")
-            return
-        print("searching relevent chunks to the query")
+            return []
+        if not isinstance(k, int) or isinstance(k, bool) or k <= 0:
+            print("k should be a positive integer")
+            return []
         self.indexer_obj = InvertedIndex(self.chunks, self.stop_words)
-        self.indexer_obj.load()
-        tokens = tokenize_string(query, self.stop_words)
-        results: List[Tuple[ChunkData, float]] = self.indexer_obj.bm25_search(tokens, k)
+        try:
+            self.indexer_obj.load()
+        except FileNotFoundError:
+            print("index not found, run the `index` command first")
+            return []
+        tokens = tokenize_string(str(query), self.stop_words)
+        if not tokens:
+            print("the query has no searchable words")
+            return []
+        results: List[Tuple[int, float]] = self.indexer_obj.bm25_search(tokens, k)
+        if not results:
+            print("no results found for this query")
+            return []
         output = []
         for chunk_index, score in results:
             file_p = self.indexer_obj.chunks[chunk_index].file_path
@@ -57,17 +73,38 @@ class RagCli():
         return output
     
     def search_dataset(self, dataset_path: str, k: int, save_directory: str) -> None:
+        if not isinstance(k, int) or isinstance(k, bool) or k <= 0:
+            print("k should be a positive integer")
+            return
         try:
-            with open(dataset_path, 'r') as file:
+            with open(dataset_path, 'r', encoding="utf-8") as file:
                 questions = json.load(file)['rag_questions']
         except FileNotFoundError:
             print(f"This path `{dataset_path}` is incorrect!!")
-            exit(1)
+            return
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            print(f"`{dataset_path}` is not a valid JSON file")
+            return
+        except (KeyError, TypeError):
+            print(f"`{dataset_path}` must contain a `rag_questions` list")
+            return
+        if not isinstance(questions, list):
+            print(f"`rag_questions` in `{dataset_path}` must be a list")
+            return
         self.indexer_obj = InvertedIndex(self.chunks, self.stop_words)
-        self.indexer_obj.load()
+        try:
+            self.indexer_obj.load()
+        except FileNotFoundError:
+            print("index not found, run the `index` command first")
+            return
         dataset_name = Path(dataset_path).stem
         all_results: List[MinimalSearchResults] = []
         for question in tqdm.tqdm(questions):
+            if (not isinstance(question, dict)
+                    or "question" not in question
+                    or "question_id" not in question):
+                print("skipping a malformed question entry")
+                continue
             query = question['question']
             tokens = tokenize_string(query, self.stop_words)
             results = self.indexer_obj.bm25_search(tokens, k)
@@ -77,9 +114,9 @@ class RagCli():
                     question=query,
                     retrieved_sources=[
                         MinimalSource(
-                            file_path=res[0].file_path,
-                            first_character_index=res[0].first_character_index,
-                            last_character_index=res[0].last_character_index
+                            file_path=self.indexer_obj.chunks[res[0]].file_path,
+                            first_character_index=self.indexer_obj.chunks[res[0]].first_character_index,
+                            last_character_index=self.indexer_obj.chunks[res[0]].last_character_index
                             ) for res in results]))
         output = StudentSearchResults(search_results=all_results, k=k)
         save_dir_path = Path(save_directory)
@@ -87,13 +124,30 @@ class RagCli():
         save_dir_path = save_dir_path / f"{dataset_name}.json"
         with open(save_dir_path, 'w') as file:
             file.write(output.model_dump_json(indent=2))
-        
-    
+        print(f"Saved student_search_results to {save_dir_path}")
+
+
     def answer(self, query: str, k: int) -> None:
+        if query is None or not str(query).strip():
+            print("you must search for something")
+            return []
+        if not isinstance(k, int) or isinstance(k, bool) or k <= 0:
+            print("k should be a positive integer")
+            return []
         self.indexer_obj = InvertedIndex(self.chunks, self.stop_words)
-        self.indexer_obj.load()
+        try:
+            self.indexer_obj.load()
+        except FileNotFoundError:
+            print("index not found, run the `index` command first")
+            return []
         tokens = tokenize_string(query, self.stop_words)
-        results: List[Tuple[ChunkData, float]] = self.indexer_obj.bm25_search(tokens, k)
+        if not tokens:
+            print("the query has no searchable words")
+            return []
+        results: List[Tuple[int, float]] = self.indexer_obj.bm25_search(tokens, k)
+        if not results:
+            print("no results found for this query")
+            return []
         output = self.model.generate(query, results, 256)
         return output
     

@@ -1,9 +1,9 @@
-from data_modules import ChunkData
+from .data_modules import ChunkData
 from typing import List, Dict, Set, Tuple
 from collections import defaultdict, Counter
-from helpers import tokenize_string
+from .helpers import tokenize_string
 import tqdm
-import constants
+from . import constants
 import pickle
 import math
 
@@ -67,7 +67,7 @@ class InvertedIndex():
         tf_component = (tf * (k1 + 1)) / (tf + k1 * length_norm)
         return tf_component
 
-    def bm25_search(self, tokens: List[str], limit: int) -> List[Tuple[ChunkData, float]]:
+    def bm25_search(self, tokens: List[str], limit: int) -> List[Tuple[int, float]]:
         score_dict = defaultdict(float) # this dict will hold a mapping of each chunk with it bm25 value
         for token in tokens:
             idf = self.bm25_idf_scores.get(token)

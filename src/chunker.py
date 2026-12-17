@@ -1,12 +1,28 @@
 from pathlib import Path
 from typing import List
 from collections.abc import Iterator
-from data_modules import ChunkData
-import constants
+from .data_modules import ChunkData
+from . import constants
 import pickle
 import tqdm
 import re
 
+
+separators = [
+    "\nclass ",
+    "\ndef ",
+    "\nasync def ",
+    "\n@",
+    "\n\tdef ",
+    "\n\tasync def ",
+    "\n\t@",
+    "\n    def ",
+    "\n    async def ",
+    "\n    @",
+    "\n\n",           # 5. Double newlines (logical code blocks / imports)
+    "\n",             # 6. Single lines
+    " ",              # 7. Words / tokens
+]
 
 class ChunkerFather():
     def __init__(self, max_chunk_size: int=2000) -> None:
@@ -40,7 +56,7 @@ class ChunkerFather():
                 continue
             path_obj = data_file.relative_to(constants.SOURCE_PATH)
             try:
-                with data_file.open() as file:
+                with data_file.open(encoding="utf-8") as file:
                     file_content = file.read()
             except Exception as e:
                 print(e)
@@ -54,21 +70,6 @@ class ChunkerFather():
         return self.chunks
 
     def recursive_chunker(self, content: str, path: str, current_sep_index: int=0, first_start: int=0) -> None:
-        separators = [
-            "\nclass ",
-            "\ndef ",
-            "\nasync def ",
-            "\n@",
-            "\n\tdef ",
-            "\n\tasync def ",
-            "\n\t@",
-            "\n    def ",
-            "\n    async def ",
-            "\n    @",
-            "\n\n",           # 5. Double newlines (logical code blocks / imports)
-            "\n",             # 6. Single lines
-            " ",              # 7. Words / tokens
-        ]
         if len(content) <= self.max_chunk_size:
             start = first_start
             end = len(content) + first_start
@@ -126,10 +127,15 @@ class ChunkerFather():
         step_size = self.max_chunk_size - self.overlap
         if step_size <= 0:
             raise ValueError("the overlap mustnot be greater or equal to the chunk size")
+        if len(content) <= self.max_chunk_size and len(content) > 0:
+            start = first_start
+            end = start + len(content)
+            self.chunks.append(ChunkData(file_path=path, first_character_index=start, last_character_index=end, content=content))
+            return
         
         for i in range(0, (content_size - self.overlap), step_size):
             start = i
-            chunk_content = "".join(content[i:i+self.max_chunk_size])
+            chunk_content = content[i:i+self.max_chunk_size]
             end = start+len(chunk_content)+first_start
             self.chunks.append(ChunkData(file_path=path, first_character_index=start+first_start, last_character_index=end, content=chunk_content))
     
