@@ -46,7 +46,7 @@ class ChunkerFather():
         files: Iterator[Path] = constants.VLLM_DATA.rglob("*")
         valid_files: List[Path] = []
         for f in files:
-            if f.is_file() and f.name.lower().endswith((".py", ".md", ".markdown")):
+            if f.is_file() and f.name.lower().endswith((".py", ".md", ".markdown", ".txt")):
                 valid_files.append(f)
         return valid_files
 

@@ -8,7 +8,16 @@ from .chunker import ChunkerFather
 from .indexer import InvertedIndex
 from nltk.corpus import stopwords
 from .helpers import tokenize_string
-from .data_modules import ChunkData, MinimalSearchResults, MinimalSource, StudentSearchResults, StudentSearchResultsAndAnswer
+from .data_modules import (
+    ChunkData,
+    MinimalSearchResults,
+    MinimalSource,
+    StudentSearchResults,
+    StudentSearchResultsAndAnswer,
+    RagDataset,
+    AnsweredQuestion,
+    MinimalAnswer
+)
 from .llm_model import LLMModel
 from pydantic import ValidationError
 
@@ -198,20 +207,109 @@ class RagCli():
             k=k)
         with open(save_dir_path, "w") as file:
             file.write(output.model_dump_json(indent=2))
-        print("done")   
+        print("done") 
+    
+    def __calculat_IoU(self, student_start, student_end, res_start, res_end):
+        start_intersection = max(student_start, res_start)
+        end_intersection = min(student_end, res_end)
+        intersection = max(0, (end_intersection - start_intersection))
+        
+        student_len = max(0, (student_end - student_start))
+        res_len = max(0, (res_end - res_start))
+        union = student_len + res_len - intersection
+        
+        return intersection / union if union > 0 else 0.0
 
     def evaluate(self, student_search_results_path: str, dataset_path: str) -> None:
-        pass
+        # get the student_search_results data from the passed parts
+        try:
+            with open(student_search_results_path, encoding="utf-8") as file:
+                student_data = StudentSearchResults.model_validate_json(
+                    file.read())
+                student_search = student_data.search_results
+                k_val = student_data.k
+        except FileNotFoundError:
+            print(f"`{student_search_results_path}` was not found, "
+                  "run search_dataset first or check the path")
+            return
+        except (ValidationError, UnicodeDecodeError):
+            print(f"`{student_search_results_path}` is not a valid "
+                  "student search results file")
+            return
+        except OSError:
+            print(f"`{student_search_results_path}` could not be read")
+            return
+        # get the questions results from the dataset_path giving
+        # those are the right source that we'll compare with
+        try:
+            with open(dataset_path, encoding="utf-8") as file:
+                all_questions = RagDataset.model_validate_json(
+                    file.read()).rag_questions
+        except FileNotFoundError:
+            print(f"`{dataset_path}` was not found, check the path")
+            return
+        except Exception:
+            print(f"`{dataset_path}` is not a valid dataset file")
+            return
+        # get only the ones that has an answer and not all of them
+        dataset_results = [q for q in all_questions
+                           if isinstance(q, AnsweredQuestion)]
+        if not dataset_results:
+            print(f"`{dataset_path}` has no ground-truth sources")
+            return
+        if len(dataset_results) < len(all_questions):
+            print(f"skipping {len(all_questions) - len(dataset_results)} "
+                  "questions without sources")
+        
+        # move our response to a dict so we can get it directly using the question_id
+        student_search_dict = {
+            item.question_id: item
+            for item in student_search}
+        
+        recall_sums = {k: 0.0 for k in [1, 3, 5, 10]}
+        if k_val not in recall_sums:
+            recall_sums[k_val] = 0.0
+        
+        evaluated_count = 0
+        for k in recall_sums.keys():
+            for res in dataset_results:
+                student_res = student_search_dict.get(res.question_id)
+                if not student_res:
+                    continue
+                # to check how much the student res got matched with the res in the dataset
+                matched_count = 0
+                for chunk in res.sources:
+                    source_is_found = False
+                    for student_chunk in student_res.retrieved_sources[:k]:
+                        if chunk.file_path == student_chunk.file_path:
+                            student_start = student_chunk.first_character_index
+                            student_end = student_chunk.last_character_index
+                            res_start = chunk.first_character_index
+                            res_end = chunk.last_character_index
+                            iou = self.__calculat_IoU(
+                                student_start,
+                                student_end,
+                                res_start,
+                                res_end)
+                            if iou >= 0.05:
+                                source_is_found = True
+                                break
+                    if source_is_found:
+                        matched_count += 1
+                if len(res.sources) > 0:
+                    recall_sums[k] += matched_count / len(res.sources)
+
+        print("Evaluation Results")
+        print("========================================")
+        
+        for k in sorted(recall_sums.keys()):
+            print(f"Recall@{k}: {recall_sums[k]:.1f}%")
+                        
+            
+        
+        
+                
 
 
-
-
-
-# results = indexs.bm25_search(["walid"], 5)
-# for chunk, score in results:
-#     print(chunk.file_path)
-#     print(score)
-# print(indexs.chunks[1])
-# print(indexs.term_frequencies[indexs.chunks[1]])
 
 fire.Fire(RagCli)
